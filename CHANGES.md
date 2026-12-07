@@ -1,3 +1,7 @@
+# Sidebar text fix
+
+- acacia-appearance.js: the sidebar text colour (the one you pick, or the automatic dark/light one chosen from the sidebar colour) now overrides the cream default text in style.css. Before, a light sidebar colour kept the pale cream text, so the menu was hard to read. sw.js cache version v5.
+
 # Acacia Inventory changes (inventory submodules now match Books)
 
 - Sidebar now follows the Books Inventory Hub, in the same order and with the same names: Stock, Transits (was Movement), Assessment (new), Price List, Amendments, Bundle Items, Bulk Adjustments, Packages, Shipments.
