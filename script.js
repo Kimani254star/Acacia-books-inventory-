@@ -389,7 +389,8 @@ function currentCompanyId(){ const u=currentUser(); return u?.companyId || 'defa
    generic list.  */
 const MODULES = [
   { id:'stock',       label:'Stock',            key:'inventory'        }, // special-cased, see pullStock()
-  { id:'movement',    label:'Movement',         key:'movements'        },
+  { id:'movement',    label:'Transits',         key:'movements'        },
+  { id:'assessment',  label:'Assessment',       key:'amendments', alias:'amendments' }, // same data as Amendments (as in Books), no second copy is stored
   { id:'priceList',   label:'Price List',       key:'priceList'        },
   { id:'amendments',  label:'Amendments',       key:'amendments'       },
   { id:'bundleItems', label:'Bundle Items',     key:'bundles'          },
@@ -397,6 +398,8 @@ const MODULES = [
   { id:'packages',    label:'Packages',         key:'orders'           }, // Packages tab derives its list from Sales "orders"
   { id:'shipments',   label:'Shipments',        key:'shipments'        },
 ];
+/* The module whose data the open page edits. Assessment shows the Amendments data, so it resolves to it. */
+function curMod(){ const m = MODULES.find(x=>x.id===active); return (m && m.alias) ? MODULES.find(x=>x.id===m.alias) : m; }
 
 const store = {};      // module id -> array of rows
 const stockKeys = {};  // sku/index -> which "inventory_<warehouse>" row it came from (for edit/delete)
@@ -492,8 +495,8 @@ async function pullAll(){
   try{
     pullErr=null;
     await pullWarehouses();
-    await Promise.all(MODULES.map(pullOne));
-    const anyData = warehouseList.length || MODULES.some(m=>Array.isArray(store[m.id]) && store[m.id].length);
+    await Promise.all(MODULES.filter(m=>!m.alias).map(pullOne));
+    const anyData = warehouseList.length || MODULES.some(m=>!m.alias && Array.isArray(store[m.id]) && store[m.id].length);
     if(pullErr){ setSync('sync error · '+String(pullErr).slice(0,70),'err'); }
     else if(!anyData){ setSync('connected · no Books data for company '+currentCompanyId(),'idle'); }
     else { setSync('synced · '+(currentUser()?.companyName||'workspace'),'ok'); }
@@ -530,12 +533,52 @@ function cellText(v){
 }
 const REORDER_LEVEL = 10; // matches Acacia ERP's Low Stock report threshold
 
+
+/* ---- Books-style columns for the Inventory Hub tabs (same headers as the Books tables) ---- */
+const _kes = v => (v==null||v==='') ? '' : (isNaN(parseFloat(v)) ? String(v) : 'KES '+parseFloat(v).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2}));
+const INV_COLS = {
+  movement:[['Transit No.',(r,i)=>r.transitNo||r.no||('TR-'+String(i+1).padStart(4,'0'))],['Date',r=>r.date],['Item',r=>r.item],['SKU',r=>r.sku],['From',r=>r.from],['To',r=>r.to],['Quantity',r=>r.quantity],['Dispatched By',r=>r.dispatchedBy],['Received By',r=>r.receivedBy],['Status',r=>r.status||'Received']],
+  amendments:[['Warehouse',r=>r.warehouse],['Item',r=>(r.item||'')+(r.sku?' ('+r.sku+')':'')],['Amendment Type',r=>r.adjustmentType||r.type],['Quantity',r=>r.quantity],['Reason',r=>r.reason],['Date',r=>r.date?new Date(r.date).toLocaleString():'']],
+  bundleItems:[['Bundle Name',r=>r.name],['Components',r=>(r.items||[]).map(c=>c.item+' ('+(c.qtyUsed||0)+')').join(', ')],['Qty Used',r=>(r.items||[]).reduce((a,c)=>a+(parseFloat(c.qtyUsed)||0),0)],['Stock Available',r=>r.qty],['Buy Cost',r=>_kes(r.buyPrice)],['Sell Price',r=>_kes(r.sellPrice)]],
+  shipments:[['Shipment No.',r=>r.shipmentNo],['Customer',r=>r.customer],['Item',r=>r.item],['Date',r=>r.date],['Origin',r=>r.origin],['Destination',r=>r.destination],['Carrier',r=>r.carrier||'-'],['Tracking No.',r=>r.trackingNo||'-']],
+  packages:[['Customer',r=>r.customer],['Date',r=>r.date],['Items',r=>Array.isArray(r.items)?r.items.length:''],['Total',r=>_kes(r.total)],['Status',r=>r.status||r.stage||'Not shipped']]
+};
+/* Price List is built like Books: every stock item, with a saved price-list entry (if any) overriding the stock prices. */
+function priceListRows(){
+  const saved = store.priceList || [], idx = new Map();
+  saved.forEach(p=>{ if(p) idx.set((p.warehouse||'')+'\u0001'+(p.item||''), p); });
+  const rows = (store.stock||[]).map(r=>{
+    const key = r.sku || r.name, p = idx.get((r.warehouse||'')+'\u0001'+key);
+    const sell = parseFloat(p ? p.sellingPrice : r.sellPrice)||0, cost = parseFloat(p ? p.costPrice : r.buyPrice)||0;
+    return { item:r.name, warehouse:r.warehouse, sell, cost, margin: sell>0?(sell-cost)/sell*100:0, markup: cost>0?(sell-cost)/cost*100:0, date:(p&&p.effectiveDate)||'' };
+  });
+  const order = rows.slice().sort((a,b)=>b.margin-a.margin);
+  rows.forEach(r=>{ const k=order.indexOf(r); r.rank = (k===0&&rows.length>1)?'🏆 #1':(k===rows.length-1&&rows.length>1)?'⚠️ #'+(k+1):'#'+(k+1); });
+  return rows;
+}
+function renderPriceListView(label){
+  const rows = priceListRows(), dp = n=>n.toFixed(2);
+  const pc = v => v>=0 ? 'text-green-600 font-semibold' : 'text-red-600 font-semibold';
+  view.innerHTML = `
+    <div class="mb-6 flex items-center justify-between">
+      <div><h2 class="text-3xl font-bold tracking-tight text-slate-900">${escapeHtml(label)}</h2><p class="text-sm text-slate-500">Item pricing across all warehouses — change a price with the form below.</p></div>
+    </div>
+    <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden"><div class="overflow-x-auto"><table class="w-full text-sm">
+      <thead class="bg-slate-50 border-b border-slate-200 text-left text-xs uppercase tracking-wider font-semibold text-slate-600"><tr>${['Rank','Item','Selling Price (KES)','Buying Price (KES)','Margin (%)','Markup (%)','Effective Date'].map(h=>`<th class="px-4 py-3">${h}</th>`).join('')}</tr></thead>
+      <tbody class="divide-y divide-slate-100">${rows.length?rows.map(r=>`<tr class="hover:bg-slate-50/80"><td class="px-4 py-3">${r.rank}</td><td class="px-4 py-3 font-medium text-slate-700">${escapeHtml(r.item||'')}${r.warehouse?` <span class="text-xs text-slate-400">· ${escapeHtml(r.warehouse)}</span>`:''}</td><td class="px-4 py-3">${dp(r.sell)}</td><td class="px-4 py-3">${dp(r.cost)}</td><td class="px-4 py-3 ${pc(r.margin)}">${r.margin.toFixed(1)}%</td><td class="px-4 py-3 ${pc(r.markup)}">${r.markup.toFixed(1)}%</td><td class="px-4 py-3">${r.date?new Date(r.date).toLocaleDateString():'-'}</td></tr>`).join(''):'<tr><td colspan="7" class="text-center text-slate-400 py-12">No items found.</td></tr>'}</tbody>
+    </table></div></div>`;
+}
+
 function renderViewBase(){
-  const m = MODULES.find(x=>x.id===active);
+  const m = curMod();
+  const navLabel = (MODULES.find(x=>x.id===active)||m).label;
   if(m.id==='stock') return renderStockView();
+  if(m.id==='priceList') return renderPriceListView(navLabel);
 
   const rows = store[m.id] || [];
-  const cols = collectColumns(rows);
+  const SPEC = INV_COLS[m.id];
+  const cols = SPEC ? SPEC.map(c=>c[0]) : collectColumns(rows);
+  const cell = (r,i,c,ci) => SPEC ? SPEC[ci][1](r||{},i) : r?.[c];
 
   let grandTotal = 0;
   try {
@@ -551,7 +594,7 @@ function renderViewBase(){
   view.innerHTML = `
     <div class="mb-6 flex items-center justify-between">
       <div>
-        <h2 class="text-3xl font-bold tracking-tight text-slate-900">Welcome, ${escapeHtml(currentUser()?.companyName || 'your workspace')}</h2>
+        <h2 class="text-3xl font-bold tracking-tight text-slate-900">${escapeHtml(navLabel)}</h2>
         <p class="text-sm text-slate-500">Workspace: ${escapeHtml(currentUser()?.companyName || 'Acacia ERP')}</p>
       </div>
       <div class="flex gap-2">
@@ -563,7 +606,7 @@ function renderViewBase(){
     <!-- Dashboard Style Summary Cards -->
     <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
       <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex flex-col justify-between">
-        <span class="text-sm font-semibold text-slate-500 uppercase tracking-wider">${m.label} Overview</span>
+        <span class="text-sm font-semibold text-slate-500 uppercase tracking-wider">${navLabel} Overview</span>
         <span class="text-2xl font-bold text-slate-800 mt-2">${rows.length} Active Item${rows.length===1?'':'s'}</span>
       </div>
       <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex flex-col justify-between">
@@ -579,7 +622,7 @@ function renderViewBase(){
     <!-- Data Table -->
     <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
       <div class="p-4 border-b border-slate-100 bg-slate-50/50 flex items-center justify-between">
-        <h3 class="font-bold text-slate-700 text-sm tracking-wide uppercase">${m.label}</h3>
+        <h3 class="font-bold text-slate-700 text-sm tracking-wide uppercase">${navLabel}</h3>
       </div>
       <div class="overflow-x-auto">
         <table class="w-full text-sm">
@@ -589,7 +632,7 @@ function renderViewBase(){
           <tbody class="divide-y divide-slate-100">
             ${rows.length===0?`<tr><td colspan="${(cols.length||1)+1}" class="text-center text-slate-400 py-12 bg-slate-50/30">No ${m.label.toLowerCase()} records yet. Add one with <b>+ New Record</b> above, or create one in Acacia ERP and hit <b>↻ Sync</b>.</td></tr>`:
             rows.map((r,i)=>`<tr class="hover:bg-slate-50/80 transition-colors align-middle">
-              ${cols.length?cols.map(c=>`<td class="px-4 py-3 max-w-xs truncate font-medium text-slate-700">${escapeHtml(cellText(r?.[c]))}</td>`).join(''):`<td class="px-4 py-3 font-medium text-slate-700">${escapeHtml(cellText(r))}</td>`}
+              ${cols.length?cols.map((c,ci)=>`<td class="px-4 py-3 max-w-xs truncate font-medium text-slate-700">${escapeHtml(cellText(cell(r,i,c,ci)))}</td>`).join(''):`<td class="px-4 py-3 font-medium text-slate-700">${escapeHtml(cellText(r))}</td>`}
               <td class="px-4 py-3 acx-cell">${ACX_ACT({edit:`editRow(${i})`, clone:`cloneRow(${i})`, del:`delRow(${i})`})}</td>
             </tr>`).join('')}
           </tbody>
@@ -784,7 +827,7 @@ async function delStockItem(k){
 
 async function addRow(){
   if(OPFORMS[active]){ document.getElementById('opForm')?.scrollIntoView({behavior:'smooth'}); return; }
-  const m = MODULES.find(x=>x.id===active);
+  const m = curMod();
   const rows = store[m.id] || [];
   const template = rows.find(r=>r && typeof r==='object');
   const keys = template ? Object.keys(template) : (prompt('New record — comma-separated field names:','name,quantity,price')||'').split(',').map(s=>s.trim()).filter(Boolean);
@@ -796,7 +839,7 @@ async function addRow(){
 }
 /* Edit / Clone — same actions as Books */
 async function editRow(i){
-  const m = MODULES.find(x=>x.id===active); const src = (store[m.id]||[])[i]; if(src==null) return;
+  const m = curMod(); const src = (store[m.id]||[])[i]; if(src==null) return;
   if(typeof src!=='object'){ const v = prompt('Value:', cellText(src)); if(v===null) return; store[m.id][i]=v; }
   else {
     const rec = Object.assign({}, src);
@@ -810,7 +853,7 @@ async function editRow(i){
   if(await pushOne(m)) renderView(); else await pullOne(m).then(renderView);
 }
 async function cloneRow(i){
-  const m = MODULES.find(x=>x.id===active); const src = (store[m.id]||[])[i]; if(src==null) return;
+  const m = curMod(); const src = (store[m.id]||[])[i]; if(src==null) return;
   const copy = JSON.parse(JSON.stringify(src));
   if(copy && typeof copy==='object'){ if('id' in copy) copy.id = Date.now(); if(typeof copy.name==='string') copy.name += ' (copy)'; }
   store[m.id] = [...store[m.id], copy];
@@ -841,12 +884,12 @@ async function cloneStockItem(k){
 }
 async function delRow(i){
   if(!confirm('Delete this record from Acacia ERP?')) return;
-  const m = MODULES.find(x=>x.id===active);
+  const m = curMod();
   store[m.id].splice(i,1);
   if(await pushOne(m)) renderView(); else await pullOne(m).then(renderView);
 }
 function exportCsv(){
-  const m=MODULES.find(x=>x.id===active); const rows=store[m.id]||[]; const cols=collectColumns(rows);
+  const m=curMod(); const rows=store[m.id]||[]; const cols=collectColumns(rows);
   const csv=[cols.join(','),...rows.map(r=>cols.map(c=>JSON.stringify(cellText(r?.[c]))).join(','))].join('\n');
   const a=document.createElement('a');a.href='data:text/csv,'+encodeURIComponent(csv);a.download=m.key+'.csv';a.click();
 }
@@ -925,12 +968,12 @@ function boot(){
 
 
 /* ---------------- Operation forms (match the Books Inventory tabs: Movement, Amendments, Price List, Shipments) ---------------- */
-const OPFORMS = { movement:'New Stock Transfer Order', amendments:'New Item Stock Adjustment', priceList:'Item Pricing Details', shipments:'Add Shipment', bundleItems:'Composite Item Details', bulkAdj:'Bulk Adjustment' };
+const OPFORMS = { movement:'New Stock Transfer Order', amendments:'New Item Stock Adjustment', assessment:'New Item Stock Adjustment', priceList:'Item Pricing Details', shipments:'Add Shipment', bundleItems:'Composite Item Details', bulkAdj:'Bulk Adjustment' };
 function renderView(){
   if(active==='appearance'){ view.innerHTML = '<div class="mb-4"><h2 class="text-2xl font-bold text-slate-800">🎨 Appearance</h2><p class="text-sm text-slate-500">Sidebar colour, text colour, font and font size.</p></div><div data-acacia-appearance></div>'; return; }
   if(active==='dashboard'){ renderInvDash(); return; }
   renderViewBase();
-  if(OPFORMS[active]) view.firstElementChild?.insertAdjacentHTML('afterend', opFormHTML(active));
+  if(OPFORMS[active]) view.firstElementChild?.insertAdjacentHTML('afterend', opFormHTML(active==='assessment'?'amendments':active));
   if(active==='bulkAdj') baLoadLog();
 }
 function whNames(){
