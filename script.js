@@ -400,7 +400,7 @@ const MODULES = [
 
 const store = {};      // module id -> array of rows
 const stockKeys = {};  // sku/index -> which "inventory_<warehouse>" row it came from (for edit/delete)
-let active = MODULES[0].id;
+let active = 'dashboard';
 let warehouseList = [];
 
 function setSync(status, tone){
@@ -514,7 +514,7 @@ async function pushOne(m){
 }
 
 function renderNav(){
-  navList.innerHTML = MODULES.map(m=>`<button onclick="go('${m.id}')" class="nav-btn w-full text-left px-3 py-2 rounded-lg hover:bg-slate-100 ${m.id===active?'active':''}">${m.label}</button>`).join('')
+  navList.innerHTML = `<button onclick="go('dashboard')" class="nav-btn w-full text-left px-3 py-2 rounded-lg hover:bg-slate-100 ${active==='dashboard'?'active':''}">Dashboard</button>` + MODULES.map(m=>`<button onclick="go('${m.id}')" class="nav-btn w-full text-left px-3 py-2 rounded-lg hover:bg-slate-100 ${m.id===active?'active':''}">${m.label}</button>`).join('')
     + `<div class="text-[10px] font-bold uppercase text-slate-400 px-2 pt-4 pb-1">Settings</div><button onclick="go('appearance')" class="nav-btn w-full text-left px-3 py-2 rounded-lg hover:bg-slate-100 ${active==='appearance'?'active':''}">🎨 Appearance</button>`;
 }
 function go(id){ active=id; renderNav(); renderView(); }
@@ -928,6 +928,7 @@ function boot(){
 const OPFORMS = { movement:'New Stock Transfer Order', amendments:'New Item Stock Adjustment', priceList:'Item Pricing Details', shipments:'Add Shipment', bundleItems:'Composite Item Details', bulkAdj:'Bulk Adjustment' };
 function renderView(){
   if(active==='appearance'){ view.innerHTML = '<div class="mb-4"><h2 class="text-2xl font-bold text-slate-800">🎨 Appearance</h2><p class="text-sm text-slate-500">Sidebar colour, text colour, font and font size.</p></div><div data-acacia-appearance></div>'; return; }
+  if(active==='dashboard'){ renderInvDash(); return; }
   renderViewBase();
   if(OPFORMS[active]) view.firstElementChild?.insertAdjacentHTML('afterend', opFormHTML(active));
   if(active==='bulkAdj') baLoadLog();
@@ -1120,4 +1121,146 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function () { 
     (document.body || document.documentElement).appendChild(btn);
   });
   window.addEventListener('appinstalled', hide);
+})();
+
+/* ======================= Dashboard (same look as Acacia CRM) ======================= */
+(function(){
+  var P = { key: '30', from: '', to: '' }, PK = { '7': 7, '30': 30, '90': 90, '365': 365 };
+  var num = function(v){ var n = parseFloat(v); return isNaN(n) ? 0 : n; };
+  var iso = function(d){ return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+  var kfmt = function(n){ n = num(n); var a = Math.abs(n); if (a >= 1e6) return (n / 1e6).toFixed(1).replace(/\.0$/, '') + 'M'; if (a >= 1e3) return (n / 1e3).toFixed(1).replace(/\.0$/, '') + 'K'; return String(Math.round(n)); };
+  var E = function(s){ return escapeHtml(s); };
+  var inR = function(d, a, b){ d = String(d || '').slice(0, 10); return !!d && d >= a && d <= b; };
+  var pct = function(a, b){ if (!b) return a ? 100 : null; return Math.round((a - b) / b * 100); };
+  function range(){
+    var t = new Date(); t.setHours(0, 0, 0, 0); var s, e = new Date(t), n, ps, pe;
+    if (P.key === 'custom' && P.from && P.to && P.from <= P.to) { s = new Date(P.from + 'T00:00:00'); e = new Date(P.to + 'T00:00:00'); n = Math.round((e - s) / 864e5) + 1; }
+    else { if (!PK[P.key] && P.key !== 'custom') P.key = '30'; n = PK[P.key] || 30; s = new Date(t); s.setDate(t.getDate() - n + 1); }
+    pe = new Date(s); pe.setDate(s.getDate() - 1); ps = new Date(pe); ps.setDate(pe.getDate() - n + 1);
+    return { s: iso(s), e: iso(e), ps: iso(ps), pe: iso(pe), n: n, sd: s, psd: ps };
+  }
+  function series(items, from, n, B){
+    var a = new Array(B).fill(0), span = n / B;
+    items.forEach(function(it){ var d = String(it.d || '').slice(0, 10); if (!d) return; var k = Math.round((new Date(d + 'T00:00:00') - from) / 864e5); if (k < 0 || k >= n) return; a[Math.min(B - 1, Math.floor(k / span))] += 1; });
+    return a;
+  }
+  function smooth(p){ var d = 'M' + p[0][0].toFixed(1) + ',' + p[0][1].toFixed(1); for (var i = 1; i < p.length; i++) { var cx = (p[i - 1][0] + p[i][0]) / 2; d += ' C' + cx.toFixed(1) + ',' + p[i - 1][1].toFixed(1) + ' ' + cx.toFixed(1) + ',' + p[i][1].toFixed(1) + ' ' + p[i][0].toFixed(1) + ',' + p[i][1].toFixed(1); } return d; }
+  function spark(ev, R, color){
+    var B = Math.max(2, Math.min(10, R.n)), a = series(ev, R.sd, R.n, B), mx = Math.max.apply(null, a.concat([1]));
+    var p = a.map(function(v, i){ return [i * 100 / (B - 1), 28 - v / mx * 24]; });
+    return '<svg class="dz-spark" viewBox="0 0 100 32" preserveAspectRatio="none" aria-hidden="true"><path d="' + smooth(p) + '" fill="none" stroke="' + color + '" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linecap="round"/></svg>';
+  }
+  function chip(a, b){
+    var p = pct(a, b);
+    if (p === null) return '<span class="dz-chip flat"><i class="fa-solid fa-minus"></i> 0%</span>';
+    return '<span class="dz-chip ' + (p < 0 ? 'down' : 'up') + '"><i class="fa-solid fa-caret-' + (p < 0 ? 'down' : 'up') + '"></i> ' + (p > 0 ? '+' : '') + p + '%</span>';
+  }
+  function actChart(ev, R){
+    var B = Math.max(2, Math.min(12, R.n)), span = R.n / B;
+    var cu = series(ev, R.sd, R.n, B), pv = series(ev, R.psd, R.n, B);
+    var raw = Math.max.apply(null, cu.concat(pv, [1])), step = Math.pow(10, Math.floor(Math.log10(raw / 4 || 1))), mx = Math.max(4, Math.ceil(raw / 4 / step) * step * 4);
+    var W = 640, H = 250, L = 46, Bm = 28, T = 14, RR = 14, pw = W - L - RR, ph = H - Bm - T, g = '', lab = '', hit = '';
+    for (var t = 0; t <= 4; t++) { var y = T + ph - ph * t / 4; g += '<line x1="' + L + '" x2="' + (W - RR) + '" y1="' + y + '" y2="' + y + '" class="dz-gl"/><text x="' + (L - 8) + '" y="' + (y + 4) + '" text-anchor="end" class="dz-ax">' + kfmt(mx * t / 4) + '</text>'; }
+    var X = function(i){ return L + i * pw / (B - 1); }, Y = function(v){ return T + ph - ph * v / mx; };
+    var pc = cu.map(function(v, i){ return [X(i), Y(v)]; }), pp = pv.map(function(v, i){ return [X(i), Y(v)]; }), every = Math.ceil(B / 6);
+    for (var i = 0; i < B; i++) {
+      var d0 = new Date(R.sd); d0.setDate(d0.getDate() + Math.floor(i * span));
+      var l = R.n <= 62 ? d0.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : d0.toLocaleDateString('en-GB', { month: 'short' });
+      if (i % every === 0) lab += '<text x="' + X(i) + '" y="' + (H - 8) + '" text-anchor="middle" class="dz-ax">' + l + '</text>';
+      hit += '<circle cx="' + pc[i][0].toFixed(1) + '" cy="' + pc[i][1].toFixed(1) + '" r="11" fill="transparent"><title>' + l + ': ' + cu[i] + ' movement' + (cu[i] === 1 ? '' : 's') + '</title></circle>';
+    }
+    var last = pc[B - 1], base = T + ph, curve = smooth(pc);
+    return '<svg viewBox="0 0 ' + W + ' ' + H + '" class="dz-chart" role="img" aria-label="Stock activity, this period against the previous one"><defs><linearGradient id="dzg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c8f135" stop-opacity=".7"/><stop offset="1" stop-color="#c8f135" stop-opacity="0"/></linearGradient></defs>' + g + lab +
+      '<path d="' + smooth(pp) + '" fill="none" class="dz-prev" stroke-width="2" stroke-dasharray="5 5" stroke-linecap="round"/>' +
+      '<path d="' + curve + ' L' + last[0].toFixed(1) + ',' + base + ' L' + pc[0][0].toFixed(1) + ',' + base + ' Z" fill="url(#dzg)"/>' +
+      '<path d="' + curve + '" fill="none" class="dz-cur" stroke-width="2.6" stroke-linecap="round"/>' +
+      '<circle cx="' + last[0].toFixed(1) + '" cy="' + last[1].toFixed(1) + '" r="6" fill="#c8f135" class="dz-dot" stroke-width="2.5"/>' + hit + '</svg>';
+  }
+  function rb(go){ return 'onclick="' + go + '" role="button" tabindex="0" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();this.click()}"'; }
+  function card(title, sub, link, body, cls){
+    return '<section class="dz-card ' + (cls || '') + '"><header class="dz-ch"><div><h3>' + title + '</h3>' + (sub ? '<p>' + sub + '</p>' : '') + '</div>' + (link ? '<button class="dz-go" aria-label="' + link[1] + '" title="' + link[1] + '" onclick="go(\'' + link[0] + '\')"><i class="fa-solid fa-arrow-up"></i></button>' : '') + '</header>' + body + '</section>';
+  }
+  function css(){
+    if (document.getElementById('dzFonts')) return;
+    var l = document.createElement('link'); l.id = 'dzFonts'; l.rel = 'stylesheet'; l.href = 'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Instrument+Serif:ital@1&display=swap'; document.head.appendChild(l);
+    var s = document.createElement('style'); s.id = 'dzStyle'; s.textContent = ":root{--dz-lime:#c8f135;--dz-lime2:#b4e61d;--dz-ink:#111312;--dz-mut:#6d716a;--dz-card:#fff;--dz-bd:#e6e6e1;--dz-bg:#f3f3f0;--dz-chip:#f1f1ed}\nhtml[data-theme=dark]{--dz-ink:#f1f3ec;--dz-mut:#9ba293;--dz-card:#1b2520;--dz-bd:#2c3a33;--dz-bg:#121b17;--dz-chip:#26332c}\nmain:has(.dz){background:var(--dz-bg)}\n.dz{font-family:Inter,system-ui,-apple-system,\"Segoe UI\",Roboto,sans-serif;color:var(--dz-ink);max-width:1500px;margin:0 auto}.dz *{box-sizing:border-box}.dz h1,.dz h2,.dz h3,.dz p,.dz b,.dz small,.dz span,.dz button,.dz input,.dz div{font-family:inherit}.dz button{cursor:pointer}.dz-head h1 em{font-family:\"Instrument Serif\",Georgia,serif}\n.dz-head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin:4px 0 22px}\n.dz-eye{display:flex;align-items:center;gap:8px;font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--dz-mut);margin-bottom:10px}.dz-eye i{width:7px;height:7px;border-radius:50%;background:#2fb344;box-shadow:0 0 0 3px rgba(47,179,68,.2)}\n.dz-head h1{margin:0;font-size:clamp(30px,4.2vw,46px);font-weight:600;letter-spacing:-.035em;line-height:1.05}.dz-head h1 em{font-family:\"Instrument Serif\",Georgia,serif;font-style:italic;font-weight:400;letter-spacing:-.01em;font-size:1.08em}\n.dz-head p{margin:10px 0 0;font-size:14px;color:var(--dz-mut)}\n.dz-hr{display:flex;align-items:center;gap:10px;flex-wrap:wrap}\n.dz-range{display:flex;align-items:center;gap:2px}.dz-range button{border:0;background:transparent;color:var(--dz-mut);font-size:12.5px;font-weight:600;padding:8px 13px;border-radius:999px;transition:background .15s,color .15s}.dz-range button:hover{color:var(--dz-ink)}.dz-range button.on{background:var(--dz-ink);color:var(--dz-card)}\n.dz-btn{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--dz-bd);background:var(--dz-card);color:var(--dz-ink);font-size:13px;font-weight:600;padding:10px 16px;border-radius:999px;transition:filter .15s,transform .15s}.dz-btn:hover{filter:brightness(.97)}.dz-btn.lime{background:var(--dz-lime);border-color:var(--dz-lime);color:#111312}.dz-btn.lime:hover{background:var(--dz-lime2);filter:none}\n.dz-cust{display:flex;gap:8px;align-items:center;margin:-10px 0 18px;font-size:13px;color:var(--dz-mut)}.dz-cust input{padding:7px 10px;border:1px solid var(--dz-bd);border-radius:10px;background:var(--dz-card);color:var(--dz-ink)}\n.dz-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}\n.dz-kpi,.dz-card{background:var(--dz-card);border:1px solid var(--dz-bd);border-radius:24px;min-width:0}\n.dz-kpi{position:relative;overflow:hidden;padding:18px 20px 16px;min-height:170px;display:flex;flex-direction:column}\n.dz-kpi.lime{background:linear-gradient(150deg,#d9fa56,#bdea22);border-color:transparent;color:#111312}\n.dz-kh{display:flex;align-items:center;gap:10px}.dz-ic{width:34px;height:34px;border-radius:50%;background:var(--dz-chip);display:inline-flex;align-items:center;justify-content:center;font-size:14px;flex:none}.dz-kpi.lime .dz-ic{background:#111312;color:var(--dz-lime)}\n.dz-kl{font-size:13px;font-weight:500;color:var(--dz-mut);flex:1}.dz-kpi.lime .dz-kl{color:rgba(17,19,18,.7)}\n.dz-go{width:30px;height:30px;border-radius:50%;border:0;background:var(--dz-chip);color:var(--dz-ink);display:inline-flex;align-items:center;justify-content:center;font-size:12px;flex:none;transition:transform .15s}.dz-go i{transform:rotate(45deg)}.dz-go:hover{transform:scale(1.08)}.dz-kpi.lime .dz-go{background:rgba(17,19,18,.1);color:#111312}\n.dz-kv{font-size:clamp(26px,2.6vw,34px);font-weight:700;letter-spacing:-.035em;margin:18px 0 10px;line-height:1.05;position:relative;z-index:1}.dz-cu{font-size:.46em;font-weight:600;letter-spacing:0;margin-right:5px;opacity:.65;vertical-align:.5em}\n.dz-kf{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:auto;position:relative;z-index:1}.dz-kf small{font-size:12px;color:var(--dz-mut)}.dz-kpi.lime .dz-kf small{color:rgba(17,19,18,.65)}.dz-kf small .dz-cu{font-size:1em;vertical-align:0;margin-right:3px}\n.dz-spark{position:absolute;right:18px;top:62px;width:34%;height:34px;opacity:.9}\n.dz-chip{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:700;padding:3px 9px;border-radius:999px;white-space:nowrap}.dz-chip.up{background:#e3f6c5;color:#2c6b0f}.dz-chip.down{background:#fde5e2;color:#b4301f}.dz-chip.flat{background:var(--dz-chip);color:var(--dz-mut)}.dz-kpi.lime .dz-chip{background:rgba(17,19,18,.12);color:#111312}\nhtml[data-theme=dark] .dz-chip.up{background:#26401a;color:#b6ea85}html[data-theme=dark] .dz-chip.down{background:#4a2420;color:#f1a79c}\n.dz-g{display:grid;gap:16px;margin-top:16px}.dz-g.a{grid-template-columns:2fr 1fr}.dz-g.b{grid-template-columns:repeat(3,1fr)}.dz-g.c{grid-template-columns:1.2fr 1fr}\n.dz-card{padding:20px 22px}.dz-ch{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;margin-bottom:14px}.dz-ch h3{margin:0;font-size:16px;font-weight:600;letter-spacing:-.01em}.dz-ch p{margin:5px 0 0;font-size:12.5px;color:var(--dz-mut);display:flex;align-items:center;gap:8px;flex-wrap:wrap}\n.dz-big{font-size:22px;font-weight:700;letter-spacing:-.03em;color:var(--dz-ink)}.dz-big .dz-cu{font-size:.55em}\n.dz-key{display:inline-flex;align-items:center;gap:6px;font-size:12px;margin-left:6px}.dz-key i{width:14px;height:3px;border-radius:2px;background:var(--dz-ink);display:inline-block;margin-left:8px}.dz-key i:first-child{margin-left:0}.dz-key i.prev{background:repeating-linear-gradient(90deg,#b9bcb3 0 4px,transparent 4px 8px)}\n.dz-chart{width:100%;height:auto;display:block}.dz-gl{stroke:var(--dz-bd)}.dz-ax{font-size:10.5px;fill:var(--dz-mut);font-family:Inter,system-ui,sans-serif}.dz-cur{stroke:var(--dz-ink)}.dz-prev{stroke:#b9bcb3}.dz-dot{stroke:var(--dz-ink)}\n.dz-card.dark{background:#111413;border-color:#111413;color:#f4f5ef}.dz-card.dark .dz-ch p{color:#9da398}.dz-card.dark .dz-go{background:rgba(255,255,255,.12);color:#fff}\nhtml[data-theme=dark] .dz-card.dark{background:#0b100e;border-color:#2c3a33}\n.dz-stg{display:flex;flex-direction:column;gap:14px}.dz-st{display:flex;justify-content:space-between;align-items:baseline;font-size:13px;margin-bottom:6px;color:#c9cdc2}.dz-st b{color:#fff;font-size:14px;font-weight:600}.dz-st small{font-weight:400;font-size:11.5px;color:#9da398;margin-left:8px}\n.dz-bar{height:8px;border-radius:99px;background:rgba(255,255,255,.1);overflow:hidden}.dz-bar i{display:block;height:100%;border-radius:99px;background:var(--dz-lime)}.dz-bar.sm{height:6px;margin-top:7px;background:var(--dz-chip)}.dz-bar.sm i{background:var(--dz-ink)}\n.dz-conv{display:flex;align-items:baseline;gap:10px;margin-top:20px;padding-top:16px;border-top:1px solid rgba(255,255,255,.12);font-size:13px;color:#c9cdc2}.dz-conv b{font-size:24px;font-weight:700;color:var(--dz-lime);letter-spacing:-.03em}.dz-conv small{margin-left:auto;font-size:12px;color:#9da398}\n.dz-row{display:flex;align-items:center;gap:12px;padding:11px 0;border-top:1px solid var(--dz-bd);min-width:0}.dz-ch+.dz-row{border-top:0;padding-top:0}.dz-row[role=button]{cursor:pointer;border-radius:10px}.dz-row[role=button]:hover{background:var(--dz-chip)}\n.dz-ri{width:36px;height:36px;border-radius:50%;background:var(--dz-chip);display:inline-flex;align-items:center;justify-content:center;font-size:14px;flex:none}\n.dz-rm{flex:1;min-width:0}.dz-rm b{display:block;font-size:13.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.dz-rm small{display:block;font-size:12px;color:var(--dz-mut);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}\n.dz-rr{display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex:none}.dz-rr b{font-size:13px;font-weight:700}\n.dz-date{width:44px;height:44px;border-radius:12px;background:var(--dz-chip);text-align:center;flex:none;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.1}.dz-date small{font-size:10px;font-weight:600;color:var(--dz-mut);text-transform:uppercase;letter-spacing:.05em}.dz-date b{font-size:17px;font-weight:700}\n.dz-av{width:38px;height:38px;border-radius:50%;background:var(--dz-lime);color:#111312;font-size:13px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;flex:none}\n.dz-tag,.dz-card .dx-pill{font-size:11.5px;padding:3px 10px;border-radius:999px;font-weight:600;white-space:nowrap}.dz-tag{background:#e3f6c5;color:#2c6b0f}.dz-tag.kCall,.dz-tag.kEmail,.dz-tag.soon{background:#e3f0fd;color:#1565c0}.dz-tag.kTask{background:#fff1d6;color:#9a5b00}.dz-tag.over{background:#fde5e2;color:#b4301f}.dz-tag.today{background:#fff1d6;color:#9a5b00}\n.dz-card .dx-pill.p{background:#fff1d6;color:#9a5b00}.dz-card .dx-pill.n{background:#efe4f8;color:#7b3fa0}.dz-card .dx-pill.q{background:#e3f0fd;color:#1565c0}.dz-card .dx-pill.w{background:#e3f6c5;color:#2c6b0f}.dz-card .dx-pill.l{background:#fde5e2;color:#b4301f}\nhtml[data-theme=dark] .dz-tag,html[data-theme=dark] .dz-card .dx-pill{filter:brightness(.92)}\n.dz-empty{color:var(--dz-mut);font-size:13px;padding:10px 0}\n.dz-ai{display:flex;align-items:center;gap:16px}.dz-ai>div{flex:1;min-width:0}.dz-ai h3{margin:0 0 6px;font-size:18px;font-weight:600;letter-spacing:-.02em}.dz-ai p{margin:0;font-size:13px;line-height:1.5;color:var(--dz-mut)}.dz-bot{width:56px;height:56px;border-radius:18px;background:var(--dz-ink);color:var(--dz-lime);font-size:22px;display:flex;align-items:center;justify-content:center;flex:none}\n.dz :focus-visible{outline:2px solid var(--dz-ink);outline-offset:2px}html[data-theme=dark] .dz :focus-visible{outline-color:var(--dz-lime)}\n@media(max-width:1180px){.dz-kpis{grid-template-columns:repeat(2,1fr)}.dz-g.b{grid-template-columns:1fr 1fr}.dz-g.b>:last-child{grid-column:1/-1}}\n@media(max-width:1000px){.dz-g.a,.dz-g.c{grid-template-columns:1fr}}\n@media(max-width:720px){.dz-kpis,.dz-g.b{grid-template-columns:1fr}.dz-hr{width:100%}.dz-range{width:100%;overflow-x:auto}.dz-card{padding:16px}.dz-ai{flex-wrap:wrap}.dz-btn.lime[onclick^=dxAI]{width:100%;justify-content:center}.dz-spark{width:34%}}"; document.head.appendChild(s);
+  }
+
+  window.renderInvDash = function(){
+    css();
+    var R = range(), T = iso(new Date()), u = currentUser() || {};
+    var stock = store.stock || [], REO = REORDER_LEVEL;
+    var money = function(n){ return '<span class="dz-cu">KES</span>' + kfmt(n); };
+    var value = stock.reduce(function(s, r){ return s + num(r.qty) * num(r.buyPrice); }, 0);
+    var retail = stock.reduce(function(s, r){ return s + num(r.qty) * num(r.sellPrice); }, 0);
+    var units = stock.reduce(function(s, r){ return s + num(r.qty); }, 0);
+    var margin = value ? Math.round((retail - value) / value * 100) : 0;
+    var low = stock.filter(function(r){ var q = parseFloat(r.qty); return !isNaN(q) && q <= REO; });
+    var out = stock.filter(function(r){ var q = parseFloat(r.qty); return !isNaN(q) && q <= 0; });
+    var wh = {}; stock.forEach(function(r){ var w = r.warehouse || 'Unassigned'; wh[w] = wh[w] || { v: 0, n: 0 }; wh[w].v += num(r.qty) * num(r.buyPrice); wh[w].n += 1; });
+    var whs = Object.keys(wh).map(function(k){ return { n: k, v: wh[k].v, c: wh[k].n }; }).sort(function(a, b){ return b.v - a.v; });
+    var warehouses = Math.max(whs.length, (typeof whNames === 'function' ? whNames().length : 0));
+
+    var ev = [];
+    (store.movement || []).forEach(function(m){ ev.push({ d: m.date, t: 'Transfer', title: (m.item || 'Item') + ' · ' + num(m.quantity), sub: (m.from || '—') + ' → ' + (m.to || '—') }); });
+    (store.amendments || []).forEach(function(a){ ev.push({ d: a.date, t: 'Adjustment', title: (a.item || 'Item') + ' · ' + (num(a.quantity) > 0 ? '+' : '') + num(a.quantity), sub: (a.adjustmentType || 'Adjustment') + (a.warehouse ? ' · ' + a.warehouse : '') }); });
+    (store.shipments || []).forEach(function(s){ ev.push({ d: s.date, t: 'Shipment', title: (s.shipmentNo || 'Shipment') + ' · ' + (s.item || ''), sub: (s.customer || '—') + (s.destination ? ' → ' + s.destination : '') }); });
+    var cnt = function(a, b, t){ return ev.filter(function(x){ return (!t || x.t === t) && inR(x.d, a, b); }).length; };
+    var evIn = cnt(R.s, R.e), evPrev = cnt(R.ps, R.pe);
+    var vs = 'vs previous ' + (P.key === '365' ? '12 months' : R.n + ' days');
+    var label = P.key === '7' ? 'over the last 7 days' : P.key === '90' ? 'over the last 90 days' : P.key === '365' ? 'over the last 12 months' : P.key === 'custom' && P.from && P.to ? 'from ' + P.from + ' to ' + P.to : 'over the last 30 days';
+    var first = String(u.name || '').trim().split(/\s+/)[0] || 'there', co = u.companyName || 'your workspace';
+    var hr = new Date().getHours(), greet = hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening';
+    var dstr = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+
+    var kpi = function(o){
+      return '<div class="dz-kpi' + (o.lime ? ' lime' : '') + '"><div class="dz-kh"><span class="dz-ic"><i class="fa-solid fa-' + o.icon + '"></i></span><span class="dz-kl">' + o.label + '</span><button class="dz-go" aria-label="Open ' + o.label + '" onclick="go(\'' + o.go + '\')"><i class="fa-solid fa-arrow-up"></i></button></div><div class="dz-kv">' + o.value + '</div><div class="dz-kf">' + o.chip + '<small>' + o.sub + '</small></div>' + (o.spark || '') + '</div>';
+    };
+    var kpis = '<div class="dz-kpis">' +
+      kpi({ lime: 1, icon: 'sack-dollar', label: 'Stock value', go: 'stock', value: money(value), chip: '<span class="dz-chip flat"><i class="fa-solid fa-percent"></i> ' + margin + '% margin</span>', sub: 'at buying price' }) +
+      kpi({ icon: 'boxes-stacked', label: 'Items in stock', go: 'stock', value: stock.length.toLocaleString('en-KE'), chip: '<span class="dz-chip flat">' + kfmt(units) + ' units</span>', sub: 'in ' + warehouses + ' warehouse' + (warehouses === 1 ? '' : 's') }) +
+      kpi({ icon: 'triangle-exclamation', label: 'Low stock', go: 'stock', value: String(low.length), chip: low.length ? '<span class="dz-chip down"><i class="fa-solid fa-caret-down"></i> Reorder</span>' : '<span class="dz-chip up"><i class="fa-solid fa-check"></i> All good</span>', sub: out.length + ' out of stock (≤ ' + REO + ')' }) +
+      kpi({ icon: 'arrow-right-arrow-left', label: 'Stock movements', go: 'movement', value: String(evIn), chip: chip(evIn, evPrev), sub: cnt(R.s, R.e, 'Transfer') + ' transfers · ' + cnt(R.s, R.e, 'Adjustment') + ' adjustments', spark: spark(ev, R, '#2e9e47') }) + '</div>';
+
+    var act = card('Stock activity', '<b class="dz-big">' + evIn + '</b> movements ' + chip(evIn, evPrev) + ' <span class="dz-key"><i class="cur"></i>This period <i class="prev"></i>Previous</span>', ['movement', 'Open movements'], actChart(ev, R), 'rev');
+
+    var wmax = Math.max.apply(null, whs.map(function(x){ return x.v; }).concat([1]));
+    var health = stock.length ? Math.round((stock.length - low.length) / stock.length * 100) : 100;
+    var wp = card('Stock by warehouse', warehouses + ' warehouse' + (warehouses === 1 ? '' : 's') + ' · KES ' + kfmt(value), ['stock', 'Open stock'],
+      '<div class="dz-stg">' + (whs.length ? whs.slice(0, 5).map(function(x){ return '<div class="dz-sr"><div class="dz-st"><span>' + E(x.n) + '</span><b>' + x.c + '<small>KES ' + kfmt(x.v) + '</small></b></div><div class="dz-bar"><i style="width:' + (x.v ? Math.max(4, Math.round(x.v / wmax * 100)) : 0) + '%"></i></div></div>'; }).join('') : '<div class="dz-empty" style="color:#9da398">No stock yet. Add an item to see it here.</div>') + '</div>' +
+      '<div class="dz-conv"><span>Healthy stock</span><b>' + health + '%</b><small>' + (stock.length - low.length) + ' of ' + stock.length + ' items</small></div>', 'dark');
+
+    var lowRows = low.slice().sort(function(a, b){ return num(a.qty) - num(b.qty); }).slice(0, 5);
+    var la = card('Low stock alerts', 'Items at or below ' + REO, ['stock', 'View stock'], lowRows.length ? lowRows.map(function(r){
+      var z = num(r.qty) <= 0;
+      return '<div class="dz-row" ' + rb('go(\'stock\')') + '><span class="dz-ri"><i class="fa-solid fa-box"></i></span><div class="dz-rm"><b>' + E(r.name) + '</b><small>' + E(r.warehouse || '—') + (r.sku ? ' · ' + E(r.sku) : '') + '</small></div><span class="dz-tag ' + (z ? 'over' : 'today') + '">' + (z ? 'Out of stock' : num(r.qty) + ' left') + '</span></div>';
+    }).join('') : '<div class="dz-empty">Every item is above the reorder level.</div>');
+
+    var rec = ev.slice().sort(function(a, b){ return String(b.d || '').localeCompare(String(a.d || '')); }).slice(0, 5);
+    var ic = { Transfer: 'right-left', Adjustment: 'sliders', Shipment: 'truck' };
+    var ra = card('Recent activity', 'Transfers, adjustments and shipments', ['movement', 'View all'], rec.length ? rec.map(function(x){
+      return '<div class="dz-row"><span class="dz-ri"><i class="fa-solid fa-' + ic[x.t] + '"></i></span><div class="dz-rm"><b>' + E(x.title) + '</b><small>' + E(x.sub) + ' · ' + E(String(x.d || '').slice(0, 10)) + '</small></div><span class="dz-tag k' + (x.t === 'Shipment' ? 'Task' : x.t === 'Transfer' ? 'Call' : '') + '">' + x.t + '</span></div>';
+    }).join('') : '<div class="dz-empty">No movements yet. Transfer or adjust stock to see activity.</div>');
+
+    var top = stock.slice().sort(function(a, b){ return num(b.qty) * num(b.buyPrice) - num(a.qty) * num(a.buyPrice); }).slice(0, 5);
+    var ta = card('Top items by value', 'Quantity × buying price', ['stock', 'View stock'], top.length ? top.map(function(r){
+      return '<div class="dz-row" ' + rb('go(\'stock\')') + '><span class="dz-av">' + E(String(r.name || '?').trim().slice(0, 2).toUpperCase()) + '</span><div class="dz-rm"><b>' + E(r.name) + '</b><small>' + E(r.warehouse || '—') + ' · ' + num(r.qty) + ' units</small></div><div class="dz-rr"><b>KES ' + kfmt(num(r.qty) * num(r.buyPrice)) + '</b></div></div>';
+    }).join('') : '<div class="dz-empty">No stock yet.</div>');
+
+    var ops = [['bundleItems', 'cubes', 'Bundle items', (store.bundleItems || []).length], ['shipments', 'truck', 'Shipments', cnt(R.s, R.e, 'Shipment') + ' in this period'], ['priceList', 'tags', 'Price list entries', (store.priceList || []).length], ['bulkAdj', 'layer-group', 'Bulk adjustments', (store.bulkAdj || []).length]];
+    var oa = card('Operations overview', 'Everything else in Inventory', null, ops.map(function(o){
+      return '<div class="dz-row" ' + rb('go(\'' + o[0] + '\')') + '><span class="dz-ri"><i class="fa-solid fa-' + o[1] + '"></i></span><div class="dz-rm"><b>' + o[2] + '</b></div><div class="dz-rr"><b>' + o[3] + '</b></div></div>';
+    }).join(''));
+    var qa = card('Quick actions', 'Jump straight to the job', null, [['movement', 'right-left', 'Transfer stock'], ['amendments', 'sliders', 'Adjust stock'], ['shipments', 'truck', 'Add a shipment'], ['priceList', 'tags', 'Update prices']].map(function(o){
+      return '<div class="dz-row" ' + rb('go(\'' + o[0] + '\')') + '><span class="dz-ri"><i class="fa-solid fa-' + o[1] + '"></i></span><div class="dz-rm"><b>' + o[2] + '</b></div><span class="dz-go"><i class="fa-solid fa-arrow-up"></i></span></div>';
+    }).join(''));
+
+    var pills = [['7', '7D'], ['30', '30D'], ['90', '90D'], ['365', '12M'], ['custom', 'Custom']].map(function(s){ return '<button class="' + (P.key === s[0] ? 'on' : '') + '" aria-pressed="' + (P.key === s[0]) + '" onclick="dzP(\'' + s[0] + '\')">' + s[1] + '</button>'; }).join('');
+    var cust = P.key === 'custom' ? '<div class="dz-cust"><input type="date" id="dzFrom" aria-label="From date" value="' + P.from + '" onchange="dzC()"><span>to</span><input type="date" id="dzTo" aria-label="To date" value="' + P.to + '" onchange="dzC()"></div>' : '';
+    view.innerHTML = '<div class="dz"><div class="dz-head"><div class="dz-hl"><div class="dz-eye"><i></i>' + E(dstr) + ' · ' + stock.length + ' items</div><h1>' + greet + ', <em>' + E(first) + '</em></h1><p>Here\'s how stock is moving at ' + E(co) + ' ' + label + '.</p></div>' +
+      '<div class="dz-hr"><div class="dz-range" role="group" aria-label="Period">' + pills + '</div><button class="dz-btn" onclick="go(\'stock\');exportCsv()"><i class="fa-solid fa-download"></i> Export</button><button class="dz-btn lime" onclick="go(\'stock\');toggleStockForm()"><i class="fa-solid fa-plus"></i> Add item</button></div></div>' + cust + kpis +
+      '<div class="dz-g a">' + act + wp + '</div><div class="dz-g b">' + la + ra + ta + '</div><div class="dz-g c">' + oa + qa + '</div></div>';
+  };
+  window.dzP = function(k){ P.key = k; if (k !== 'custom') { P.from = P.to = ''; } renderView(); };
+  window.dzC = function(){ P.from = (document.getElementById('dzFrom') || {}).value || ''; P.to = (document.getElementById('dzTo') || {}).value || ''; if (P.from && P.to) renderView(); };
 })();
