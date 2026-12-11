@@ -9,3 +9,9 @@
 - The period pills on the dashboard are now a dropdown: This financial year, Last financial year, Year to date, This month, Last month, This quarter, Last quarter, Last 30 days, Last 90 days, Last 12 months, This week, Today, All time, Custom range. From/To dates beside it show the selected range; editing them switches to Custom range.
 - Financial year starts in October (set window.ACX_FISCAL_START_MONTH to 1-12 to change it); quarters follow the financial year. The default view is unchanged.
 - File changed: script.js.
+
+## Sections now match the Books Inventory submodule (11 Dec 2026)
+- Order is now Stock, Transits, Assessment, Price List, Amendments, Bundle Items, Bulk Adjustments, Packages, Shipments (same as Books).
+- "Movement" is now "Transits" (same data key, `movements`).
+- New Assessment section reads the same `stockTakes` records the Books Assessment tab saves, so stock takes made in Books show here.
+- Files changed: script.js (module list), sw.js (cache version v6). Not tested against live Supabase.

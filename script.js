@@ -389,7 +389,8 @@ function currentCompanyId(){ const u=currentUser(); return u?.companyId || 'defa
    generic list.  */
 const MODULES = [
   { id:'stock',       label:'Stock',            key:'inventory'        }, // special-cased, see pullStock()
-  { id:'movement',    label:'Movement',         key:'movements'        },
+  { id:'movement',    label:'Transits',         key:'movements'        }, // Books calls this tab "Transits"
+  { id:'assessment',  label:'Assessment',       key:'stockTakes'       }, // Books Inventory > Assessment (stock takes)
   { id:'priceList',   label:'Price List',       key:'priceList'        },
   { id:'amendments',  label:'Amendments',       key:'amendments'       },
   { id:'bundleItems', label:'Bundle Items',     key:'bundles'          },
