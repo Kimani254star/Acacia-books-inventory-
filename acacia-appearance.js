@@ -76,6 +76,9 @@
       out.push(SB + " .disabled{opacity:.5;}");
       out.push(sel(RBI) + "{background:transparent !important;}");
       out.push(sel(RBI, ":hover") + "," + sel(RBI, ".on") + "{background:color-mix(in srgb," + tx + " 18%,transparent) !important;}");
+      /* the site stylesheet pins .nav-btn text to a pale colour; out-rank it so the chosen/auto text colour shows on any sidebar colour */
+      out.push(IT.split(",").map(function (x) { x = "body " + x.trim(); return x + "," + x + ".active," + x + ":hover"; }).join(",") + "{color:" + tx + " !important;}");
+      out.push(SB.split(",").map(function (x) { return "body " + x.trim() + " .text-slate-400"; }).join(",") + "{color:" + tx + " !important;opacity:.7;}");
       out.push(IT + "{background:transparent !important;}");
       out.push(IT.split(",").map(function (s) { return s.trim() + ":hover"; }).join(",") + "{background:color-mix(in srgb," + tx + " 14%,transparent) !important;}");
       out.push(IT.split(",").map(function (s) { s = s.trim(); return s + ".active," + s + ".sb-active"; }).join(",") + "{background:color-mix(in srgb," + tx + " 24%,transparent) !important;}");

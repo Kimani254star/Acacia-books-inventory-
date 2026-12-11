@@ -15,3 +15,7 @@
 - "Movement" is now "Transits" (same data key, `movements`).
 - New Assessment section reads the same `stockTakes` records the Books Assessment tab saves, so stock takes made in Books show here.
 - Files changed: script.js (module list), sw.js (cache version v6). Not tested against live Supabase.
+
+## Sidebar text colour
+- Left sidebar items (Dashboard, Stock, Transits... and the SETTINGS label) were stuck on pale cream from style.css, unreadable on a light sidebar colour. Appearance now out-ranks that rule, so the text follows the Sidebar text colour, or auto-contrasts (dark on light, light on dark) when only the sidebar colour is set.
+- File changed: acacia-appearance.js (+ sw.js cache v7).
