@@ -180,9 +180,55 @@
     };
   }
 
+  /* ---- Acacia Mail hub: emails sent from any app land in Acacia Mail (Sent / Outbox / the receiver's Inbox) ----
+     Works when sender and receiver are in the same company and use the same email. No mail domain needed yet. */
+  var SB_URL = 'https://xglsampckermarjpczdf.supabase.co', SB_KEY = 'sb_publishable_x-dPR7pzhvJgag9soW0I8w_yfKTmi6A';
+  var MAIL_PENDING = 'acx_mail_out_pending';
+  function who() {
+    try {
+      var s = typeof w.acxSession === 'function' ? w.acxSession() : null, o = s && s.obj ? s.obj : null;
+      if (!o) { var u = JSON.parse(localStorage.getItem('loggedInUser') || 'null'); if (u && u.companyId) { s = { companyId: u.companyId }; o = u; } }
+      if (!s || !s.companyId || !o) return null;
+      var email = String(o.email || o.username || '').trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return null;
+      return { company: String(s.companyId), email: email, name: o.fullName || o.name || o.username || email, app: w.ACX_APP || (document.title || 'Acacia') };
+    } catch (e) { return null; }
+  }
+  function rest(table, row, prefer) {
+    return fetch(SB_URL + '/rest/v1/' + table, { method: 'POST', keepalive: true,
+      headers: { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY, 'Content-Type': 'application/json', Prefer: prefer },
+      body: JSON.stringify(row) }).then(function (r) { if (!r.ok) throw new Error('status ' + r.status); });
+  }
+  function mailPending() { try { return JSON.parse(localStorage.getItem(MAIL_PENDING) || '[]') || []; } catch (e) { return []; } }
+  function flushMail() {
+    var q = mailPending(); if (!q.length) return; var left = [];
+    q.reduce(function (p, row) { return p.then(function () { return rest('acacia_mail_queue', row, 'resolution=ignore-duplicates,return=minimal').catch(function () { left.push(row); }); }); }, Promise.resolve())
+      .then(function () { try { localStorage.setItem(MAIL_PENDING, JSON.stringify(left)); } catch (e) {} });
+  }
+  /* tell the mail hub this person exists in this company, so mail to them is delivered to their Inbox */
+  function registerMailUser() {
+    var me = who(); if (!me) return;
+    var k = 'acx_mail_dir_' + me.company + '_' + me.email;
+    try { if (Date.now() - Number(localStorage.getItem(k) || 0) < 6 * 3600 * 1000) return; localStorage.setItem(k, String(Date.now())); } catch (e) {}
+    rest('acacia_mail_directory?on_conflict=company_id,email', { company_id: me.company, email: me.email, name: me.name, last_seen: new Date().toISOString() }, 'resolution=merge-duplicates,return=minimal').catch(function () {});
+  }
+  setTimeout(function () { registerMailUser(); flushMail(); }, 4000);
+  w.addEventListener('online', flushMail); w.addEventListener('focus', flushMail);
+  function queueToMail(to, sub, body) {
+    var me = who(); if (!me) return false;
+    var row = { bid: 'ap_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7), company_id: me.company, from_name: me.name, from_email: me.email,
+      to: to, cc: '', bcc: '', subject: sub || '(No subject)', body: body || '', source_app: me.app };
+    rest('acacia_mail_queue', row, 'resolution=ignore-duplicates,return=minimal').catch(function () {
+      try { var q = mailPending(); q.push(row); localStorage.setItem(MAIL_PENDING, JSON.stringify(q.slice(-100))); } catch (e) {}
+    });
+    registerMailUser();
+    return true;
+  }
+
   function send(to, sub, body) {
     to = String(to || '').trim();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) { toast('Enter a valid recipient email.'); return false; }
+    if (queueToMail(to, sub, body)) { toast('Email saved in Acacia Mail (Sent / Outbox).'); return true; }
     w.location.href = 'mailto:' + encodeURIComponent(to) + '?subject=' + encodeURIComponent(sub || '') + '&body=' + encodeURIComponent(body || '');
     toast('Opening your email app\u2026');
     return true;
