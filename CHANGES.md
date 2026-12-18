@@ -28,3 +28,6 @@
 - acacia-theme (with session), appearance, actions, whatsnew, support, sidebar, signout and help are merged into one file: acacia-all.js, loaded once in <head> of index.html. The old separate files were removed and sw.js now caches acacia-all.js (cache v9).
 - Appearance settings (sidebar selectors) are set inside acacia-all.js, and the What's new and Support chat code is bundled instead of being loaded on demand.
 - acacia-bridge.js is not loaded by this app, so it was left out of the merge and kept as is.
+
+## Left sidebar text always readable (18 Dec 2026)
+- If the sidebar text colour is too close to the sidebar background (dark text on the dark green sidebar), Appearance now switches to light or dark text automatically. Your saved choice is not changed; Reset appearance also restores the default. File: acacia-all.js (+ sw.js cache v10).

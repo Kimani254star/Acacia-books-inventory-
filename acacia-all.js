@@ -390,8 +390,30 @@ window.ACACIA_APPEARANCE = window.ACACIA_APPEARANCE || {sidebar:'aside.w-60',ite
     var st = document.getElementById("acap-style");
     if (!st) { st = document.createElement("style"); st.id = "acap-style"; (document.head || document.documentElement).appendChild(st); }
     st.textContent = css(a);
+    fixContrast(a, st);
     if (a.font) loadWebFont(a.font);
     syncControls();
+  }
+  /* If the left sidebar text can't be read against its background (e.g. dark text saved on a dark sidebar),
+     re-apply with an automatic light/dark text colour. Nothing is saved; the picker still shows your choice. */
+  function rgbOf(c) { var m = /rgba?\((\d+)[ ,]+(\d+)[ ,]+(\d+)(?:[ ,/]+([\d.]+))?/.exec(c || ""); return m ? [+m[1], +m[2], +m[3], m[4] === undefined ? 1 : +m[4]] : null; }
+  function lumOf(r) { var f = function (v) { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return 0.2126 * f(r[0]) + 0.7152 * f(r[1]) + 0.0722 * f(r[2]); }
+  function fixContrast(a, st) {
+    try {
+      var sb = document.querySelector(SB.split(",")[0]);
+      if (!sb) return;
+      var bg = null, n = sb;
+      while (n && n.nodeType === 1) { var c = rgbOf(getComputedStyle(n).backgroundColor); if (c && c[3] > 0.5) { bg = c; break; } n = n.parentElement; }
+      if (!bg) bg = [255, 255, 255, 1];
+      var it = document.querySelector(IT.split(",")[0]);
+      var fg = rgbOf(getComputedStyle(it || sb).color);
+      if (!fg) return;
+      var l1 = lumOf(bg), l2 = lumOf(fg), ratio = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+      if (ratio >= 3) return;
+      var b = {}; for (var k in a) b[k] = a[k];
+      b.sbText = l1 > 0.4 ? "#0e2b29" : "#f3f6f5";
+      st.textContent = css(b);
+    } catch (e) {}
   }
 
   /* ---------- UI ---------- */
@@ -531,8 +553,15 @@ window.ACACIA_APPEARANCE = window.ACACIA_APPEARANCE || {sidebar:'aside.w-60',ite
 
   /* ---------- boot ---------- */
   apply();
+  function recheck() {
+    var st = document.getElementById("acap-style"); if (!st) return;
+    var a = get(), base = css(a);
+    if (st.textContent !== base) st.textContent = base;
+    var before = st.textContent; fixContrast(a, st);
+  }
   function boot() {
     mount(); apply();
+    setTimeout(recheck, 500); setInterval(recheck, 2000);
     try {
       new MutationObserver(function () {
         if (document.querySelector("[data-acacia-appearance]:not([data-acap-ready])")) mount();
