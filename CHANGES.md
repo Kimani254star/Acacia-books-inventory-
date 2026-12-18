@@ -19,3 +19,12 @@
 ## Sidebar text colour
 - Left sidebar items (Dashboard, Stock, Transits... and the SETTINGS label) were stuck on pale cream from style.css, unreadable on a light sidebar colour. Appearance now out-ranks that rule, so the text follows the Sidebar text colour, or auto-contrasts (dark on light, light on dark) when only the sidebar colour is set.
 - File changed: acacia-appearance.js (+ sw.js cache v7).
+
+## Appearance font list (18 Dec 2026)
+- Settings > Appearance > Font now shows your chosen fonts grouped by first letter (A, B, C ... Y), each name previewed in its own typeface. Web fonts (Inter, Lato, Merriweather, Montserrat, Noto Sans/Serif, Nunito, Open Sans, Playfair Display, Poppins, Quicksand, Roboto, Roboto Mono) load automatically; the rest use the font installed on the device with a safe fallback.
+- Files changed: acacia-appearance.js (+ sw.js cache v8).
+
+## One script file (18 Dec 2026)
+- acacia-theme (with session), appearance, actions, whatsnew, support, sidebar, signout and help are merged into one file: acacia-all.js, loaded once in <head> of index.html. The old separate files were removed and sw.js now caches acacia-all.js (cache v9).
+- Appearance settings (sidebar selectors) are set inside acacia-all.js, and the What's new and Support chat code is bundled instead of being loaded on demand.
+- acacia-bridge.js is not loaded by this app, so it was left out of the merge and kept as is.
