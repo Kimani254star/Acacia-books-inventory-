@@ -31,3 +31,7 @@
 
 ## Left sidebar text always readable (18 Dec 2026)
 - If the sidebar text colour is too close to the sidebar background (dark text on the dark green sidebar), Appearance now switches to light or dark text automatically. Your saved choice is not changed; Reset appearance also restores the default. File: acacia-all.js (+ sw.js cache v10).
+
+## Appearance now overrides the sidebar colour (18 Dec 2026)
+- Sidebar colour, sidebar text colour and the right bar were ignored: acacia-all.js loads before style.css, and style.css pins `aside.w-60` to forest green with !important, so it won on order. Appearance rules are now prefixed with `html body` (higher specificity) and the Appearance <style> is kept last in <head>.
+- Files: acacia-all.js (+ sw.js cache v11).

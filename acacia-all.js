@@ -308,6 +308,8 @@ window.ACACIA_APPEARANCE = window.ACACIA_APPEARANCE || {sidebar:'aside.w-60',ite
   var IT = CFG.items || (SB + " button, " + SB + " a, " + SB + " .nav-item");
   var RB = CFG.rightbar || "#acxsbBar, #rightSidebar";
   var RBI = CFG.rightitems || "#acxsbBar button, #rightSidebar button, #rightSidebar a";
+  /* out-rank the site stylesheet (style.css pins aside.w-60 with !important and loads after this file) */
+  function pre(list) { return list.split(",").map(function (x) { return "html body " + x.trim(); }).join(","); }
   function sel(list, suffix) { return list.split(",").map(function (x) { return x.trim() + (suffix || ""); }).join(","); }
   var PRESETS = [
     ["#0A1615", "#E7ECEB"], ["#0E2B29", "#E7ECEB"], ["#22615D", "#F1F7F6"], ["#1e3a8a", "#E8EEFF"],
@@ -363,19 +365,19 @@ window.ACACIA_APPEARANCE = window.ACACIA_APPEARANCE || {sidebar:'aside.w-60',ite
       var m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(bg);
       if (m) { var L = (0.299 * parseInt(m[1], 16) + 0.587 * parseInt(m[2], 16) + 0.114 * parseInt(m[3], 16)) / 255; tx = L > 0.6 ? "#0e2b29" : "#f3f6f5"; }
     }
-    if (bg) out.push(SB + "," + RB + "{background:" + bg + " !important;}");
+    if (bg) out.push(pre(SB) + "," + pre(RB) + "{background:" + bg + " !important;}");
     if (tx) {
-      out.push(SB + "," + SB + " *:not(svg):not(svg *){color:" + tx + " !important;}");
-      out.push(RB.split(",").map(function (x) { x = x.trim(); return x + "," + x + " *:not(svg):not(svg *):not(#acxsbBadge)"; }).join(",") + "{color:" + tx + " !important;}");
-      out.push(SB + " .disabled{opacity:.5;}");
-      out.push(sel(RBI) + "{background:transparent !important;}");
-      out.push(sel(RBI, ":hover") + "," + sel(RBI, ".on") + "{background:color-mix(in srgb," + tx + " 18%,transparent) !important;}");
+      out.push(pre(SB) + "," + pre(sel(SB, " *:not(svg):not(svg *)")) + "{color:" + tx + " !important;}");
+      out.push(RB.split(",").map(function (x) { x = "html body " + x.trim(); return x + "," + x + " *:not(svg):not(svg *):not(#acxsbBadge)"; }).join(",") + "{color:" + tx + " !important;}");
+      out.push(pre(SB) + " .disabled{opacity:.5;}");
+      out.push(pre(sel(RBI)) + "{background:transparent !important;}");
+      out.push(pre(sel(RBI, ":hover")) + "," + pre(sel(RBI, ".on")) + "{background:color-mix(in srgb," + tx + " 18%,transparent) !important;}");
       /* the site stylesheet pins .nav-btn text to a pale colour; out-rank it so the chosen/auto text colour shows on any sidebar colour */
-      out.push(IT.split(",").map(function (x) { x = "body " + x.trim(); return x + "," + x + ".active," + x + ":hover"; }).join(",") + "{color:" + tx + " !important;}");
-      out.push(SB.split(",").map(function (x) { return "body " + x.trim() + " .text-slate-400"; }).join(",") + "{color:" + tx + " !important;opacity:.7;}");
-      out.push(IT + "{background:transparent !important;}");
-      out.push(IT.split(",").map(function (s) { return s.trim() + ":hover"; }).join(",") + "{background:color-mix(in srgb," + tx + " 14%,transparent) !important;}");
-      out.push(IT.split(",").map(function (s) { s = s.trim(); return s + ".active," + s + ".sb-active"; }).join(",") + "{background:color-mix(in srgb," + tx + " 24%,transparent) !important;}");
+      out.push(IT.split(",").map(function (x) { x = "html body " + x.trim(); return x + "," + x + ".active," + x + ":hover"; }).join(",") + "{color:" + tx + " !important;}");
+      out.push(SB.split(",").map(function (x) { return "html body " + x.trim() + " .text-slate-400"; }).join(",") + "{color:" + tx + " !important;opacity:.7;}");
+      out.push(pre(IT) + "{background:transparent !important;}");
+      out.push(IT.split(",").map(function (s) { return "html body " + s.trim() + ":hover"; }).join(",") + "{background:color-mix(in srgb," + tx + " 14%,transparent) !important;}");
+      out.push(IT.split(",").map(function (s) { s = "html body " + s.trim(); return s + ".active," + s + ".sb-active"; }).join(",") + "{background:color-mix(in srgb," + tx + " 24%,transparent) !important;}");
     } else if (bg) {
       /* background changed but text left alone: keep a readable default */
     }
@@ -390,6 +392,7 @@ window.ACACIA_APPEARANCE = window.ACACIA_APPEARANCE || {sidebar:'aside.w-60',ite
     var st = document.getElementById("acap-style");
     if (!st) { st = document.createElement("style"); st.id = "acap-style"; (document.head || document.documentElement).appendChild(st); }
     st.textContent = css(a);
+    if (st.parentNode && st.parentNode.lastElementChild !== st) st.parentNode.appendChild(st);
     fixContrast(a, st);
     if (a.font) loadWebFont(a.font);
     syncControls();
