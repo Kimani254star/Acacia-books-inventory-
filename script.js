@@ -922,7 +922,7 @@ function boot(){
   
   renderNav(); renderView(); pullAll();
 }
-/* boot() is called at the very end of this file, after every top-level const (e.g. OPFORMS) exists */
+/* boot() is called at the very end of this file, after every definition exists */
 
 
 /* ---------------- Operation forms (match the Books Inventory tabs: Movement, Amendments, Price List, Shipments) ---------------- */
@@ -1073,7 +1073,7 @@ async function baLoadLog(){
   }catch(e){}
 }
 
-boot();
+
 
 /* ---- keep Stock in step with Books: re-pull on a timer, when the tab regains focus, and skip while the user is typing ---- */
 (function(){
@@ -1297,3 +1297,6 @@ if ('serviceWorker' in navigator) window.addEventListener('load', function () { 
   window.dzP = function (k) { if (k === 'custom') { var r = range(); P.from = r.s; P.to = r.e; } else { P.from = P.to = ''; } P.key = k; renderView(); };
   window.dzC = function () { var f = (document.getElementById('dzFrom') || {}).value || '', t = (document.getElementById('dzTo') || {}).value || ''; if (f && t && f <= t) { P.key = 'custom'; P.from = f; P.to = t; renderView(); } };
 })();
+
+/* start the app last, after renderInvDash and everything else above is defined */
+boot();
